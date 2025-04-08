@@ -72,8 +72,13 @@ struct TestClaims: Claims, Equatable {
     }
 }
 
-extension Header: Equatable {
+#if compiler(>=6)
+extension Header: @retroactive Equatable {}
+#else
+extension Header: Equatable {}
+#endif
 
+extension Header {
     /// Function to check if two headers are equal. Required to conform to the equatable protocol.
     public static func == (lhs: Header, rhs: Header) -> Bool {
         return lhs.alg == rhs.alg &&

@@ -1,4 +1,4 @@
-// swift-tools-version:5.2
+// swift-tools-version:5.4
 
 /**
  * Copyright IBM Corporation and the Kitura project authors 2018-2020
@@ -23,6 +23,12 @@ let targetDependencies: [Target.Dependency]
 
 let package = Package(
     name: "SwiftJWT",
+    platforms: [
+        .macOS(.v11),
+        .iOS(.v14),
+        .tvOS(.v14),
+        .watchOS(.v7)
+    ],
     products: [
         // Products define the executables and libraries produced by a package, and make them visible to other packages.
         .library(
@@ -31,20 +37,21 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(name: "CryptorRSA", url: "https://github.com/Kitura/BlueRSA.git", from: "1.0.202"),
-        .package(name: "Cryptor", url: "https://github.com/Kitura/BlueCryptor.git", from: "2.0.1"),
+        .package(name: "CryptorRSA", url: "https://github.com/Kitura/BlueRSA.git", from: "1.0.203"),
+        .package(name: "Cryptor", url: "https://github.com/Kitura/BlueCryptor.git", from: "2.1.0"),
         .package(name: "CryptorECC", url: "https://github.com/Kitura/BlueECC.git", from: "1.2.200"),
         .package(url: "https://github.com/Kitura/LoggerAPI.git", from: "2.0.0"),
         .package(url: "https://github.com/Kitura/KituraContracts.git", from: "2.0.1")
     ],
     targets: [
-        .target(name: "SwiftJWT", dependencies: [
-            "LoggerAPI",
-            "KituraContracts",
-            "CryptorRSA",
-            "Cryptor",
-            "CryptorECC",
-        ]),
+        .target(name: "SwiftJWT",
+                dependencies: [
+                    "LoggerAPI",
+                    "KituraContracts",
+                    "CryptorRSA",
+                    "Cryptor",
+                    "CryptorECC",
+                ]),
         .testTarget(name: "SwiftJWTTests", dependencies: ["SwiftJWT"])
 	]
 )
