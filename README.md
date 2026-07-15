@@ -170,9 +170,12 @@ The supported algorithms for signing and verifying JWTs are:
 * PS256 - RSA-PSS using SHA-256
 * PS384 - RSA-PSS using SHA-384
 * PS512 - RSA-PSS using SHA-512
+* EdDSA - Edwards-curve Digital Signature Algorithm using Ed25519 (RFC 8037)
 * none - Don't sign or verify the JWT
 
 Note: ECDSA and RSA-PSS algorithms require a minimum Swift version of 4.1.
+
+Note: EdDSA requires macOS 10.15/iOS 13/tvOS 13/watchOS 6 or Linux, and takes the raw 32 byte Ed25519 keys (the base64url decoded "d" and "x" JWK parameters) rather than PEM data.
 
 ### Validate claims
 

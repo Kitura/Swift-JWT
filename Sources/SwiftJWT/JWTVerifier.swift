@@ -147,6 +147,15 @@ public struct JWTVerifier {
         return JWTVerifier(verifierAlgorithm: BlueECVerifier(key: publicKey, curve: .secp521r1))
     }
     
+    #if canImport(CryptoKit) || canImport(Crypto)
+    /// Initialize a JWTVerifier using the EdDSA (Ed25519) algorithm, as defined in RFC 8037, and the provided public key.
+    /// - Parameter publicKey: The raw 32 byte Ed25519 public key (the "x" parameter of the JWK, base64url decoded).
+    @available(OSX 10.15, iOS 13.0, tvOS 13.0, watchOS 6.0, *)
+    public static func eddsa(publicKey: Data) -> JWTVerifier {
+        return JWTVerifier(verifierAlgorithm: EdDSAVerifier(key: publicKey))
+    }
+    #endif
+
     /// Initialize a JWTVerifier that will always return true when verifying the JWT. This is equivelent to using the "none" alg header.
     public static let none = JWTVerifier(verifierAlgorithm: NoneAlgorithm())
 }

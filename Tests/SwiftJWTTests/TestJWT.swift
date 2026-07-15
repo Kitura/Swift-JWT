@@ -40,6 +40,9 @@ let certificateEncodedTestClaimJWT = "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZC
 let hmacEncodedTestClaimJWT = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJuYW1lIjoiSm9obiBEb2UiLCJhZG1pbiI6dHJ1ZSwic3ViIjoiMTIzNDU2Nzg5MCJ9.8kIE0ZCq1Vw7aW1kACpgJLcgY2DpTXgO6P5T3cdCuTs"
 // A `TestClaims` encoded using es256 with `ecdsaPrivateKey`
 let ecdsaEncodedTestClaimJWT = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiYWRtaW4iOnRydWUsImlhdCI6MTUxNjIzOTAyMn0.z1nUPt7mJk5EZBJKrRiCRLSum1B5E5ucaMeuMqxcvnw3a5FnKC-XsR6rvBVdUPRVzWF6L9CHQuSBlDy579SqQA"
+// The Ed25519 key pair from RFC 8037 Appendix A.1/A.2 (the raw 32 byte "d" and "x" JWK parameters).
+let ed25519PrivateKey = read(fileName: "ed25519_private_key")
+let ed25519PublicKey = read(fileName: "ed25519_public_key")
 let jwtSigners: [String: JWTSigner] = ["0": .rs256(privateKey: rsaPrivateKey), "1": .rs256(privateKey: certPrivateKey)]
 let jwtVerifiers: [String: JWTVerifier] = ["0": .rs256(publicKey: rsaPublicKey), "1": .rs256(certificate: certificate)]
 let rsaJWTKidEncoder = JWTEncoder(keyIDToSigner: { kid in return jwtSigners[kid]})
@@ -127,6 +130,8 @@ class TestJWT: XCTestCase {
             ("testSignAndVerifyCert512", testSignAndVerifyCert512),
             ("testSignAndVerifyHMAC512", testSignAndVerifyHMAC512),
             ("testSignAndVerifyECDSA512", testSignAndVerifyECDSA512),
+            ("testSignAndVerifyEdDSA", testSignAndVerifyEdDSA),
+            ("testRFC8037EdDSATestVectors", testRFC8037EdDSATestVectors),
             ("testJWTEncoder", testJWTEncoder),
             ("testJWTDecoder", testJWTDecoder),
             ("testJWTCoderCycle", testJWTCoderCycle),
@@ -296,6 +301,56 @@ class TestJWT: XCTestCase {
         }
     }
     
+    func testSignAndVerifyEdDSA() {
+        #if canImport(CryptoKit) || canImport(Crypto)
+        if #available(OSX 10.15, iOS 13.0, tvOS 13.0, watchOS 6.0, *) {
+            do {
+                try signAndVerify(signer: .eddsa(privateKey: ed25519PrivateKey), verifier: .eddsa(publicKey: ed25519PublicKey))
+            } catch {
+                XCTFail("testSignAndVerify failed: \(error)")
+            }
+        }
+        #endif
+    }
+
+    // Test vectors from RFC 8037 Appendix A.4 (Ed25519 Signing) and A.5 (Ed25519 Validation).
+    func testRFC8037EdDSATestVectors() {
+        #if canImport(CryptoKit) || canImport(Crypto)
+        if #available(OSX 10.15, iOS 13.0, tvOS 13.0, watchOS 6.0, *) {
+            // base64url encodings of the protected header {"alg":"EdDSA"} and the payload "Example of Ed25519 signing"
+            let header = "eyJhbGciOiJFZERTQSJ9"
+            let payload = "RXhhbXBsZSBvZiBFZDI1NTE5IHNpZ25pbmc"
+            let expectedJWS = "eyJhbGciOiJFZERTQSJ9.RXhhbXBsZSBvZiBFZDI1NTE5IHNpZ25pbmc.hgyY0il_MGCjP0JzlnLWG1PPOt7-09PGcvMg3AIbQR6dWbhijcNR4ki4iylGjg5BhVsPt9g7sVvpAr_MuM0KAg"
+            do {
+                // A.4: sign the RFC header and payload with the RFC private key.
+                let jws = try JWTSigner.eddsa(privateKey: ed25519PrivateKey).sign(header: header, claims: payload)
+                #if canImport(CryptoKit)
+                // CryptoKit randomizes Ed25519 signatures to protect against fault attacks, so the
+                // signature bytes differ between runs; the produced JWS must still validate under
+                // the RFC public key.
+                XCTAssertTrue(jws.hasPrefix(header + "." + payload + "."), "Signed JWS signing input did not match the RFC 8037 A.4 test vector")
+                XCTAssertTrue(JWTVerifier.eddsa(publicKey: ed25519PublicKey).verify(jwt: jws), "Signed JWS failed validation with the RFC 8037 public key")
+                #else
+                // Swift Crypto signs deterministically per RFC 8032, so the JWS must match the RFC output exactly.
+                XCTAssertEqual(jws, expectedJWS, "Signed JWS did not match the RFC 8037 A.4 test vector")
+                #endif
+            } catch {
+                XCTFail("Failed to sign RFC 8037 test vector: \(error)")
+            }
+            // A.5: the RFC JWS must validate with the RFC public key.
+            let verifier = JWTVerifier.eddsa(publicKey: ed25519PublicKey)
+            XCTAssertTrue(verifier.verify(jwt: expectedJWS), "RFC 8037 A.5 JWS failed validation")
+            // A tampered payload must fail validation.
+            let tamperedPayload = JWTEncoder.base64urlEncodedString(data: "Example of Ed25519 tampering".data(using: .utf8)!)
+            let signature = expectedJWS.components(separatedBy: ".")[2]
+            XCTAssertFalse(verifier.verify(jwt: header + "." + tamperedPayload + "." + signature), "Tampered JWS passed validation")
+            // Validation with a different public key must fail.
+            let otherPublicKey = JWTDecoder.data(base64urlEncoded: "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI")!
+            XCTAssertFalse(JWTVerifier.eddsa(publicKey: otherPublicKey).verify(jwt: expectedJWS), "JWS passed validation with the wrong public key")
+        }
+        #endif
+    }
+
     func signAndVerify(signer: JWTSigner, verifier: JWTVerifier) throws {
         var jwt = JWT(claims: TestClaims(name:"Kitura"))
         jwt.claims.name = "Kitura-JWT"
