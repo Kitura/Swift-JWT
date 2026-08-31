@@ -116,6 +116,13 @@ let publicKey: Data = try Data(contentsOf: publicKeyPath, options: .alwaysMapped
 
 For details on creating elliptic curve public and private keys, view the [BlueECC README.txt](https://github.com/Kitura/BlueECC).
 
+To sign and verify a JWT using the EdDSA algorithm, provide an Ed25519 key pair in PEM format, which can be generated via the following Terminal commands:
+
+```
+$ openssl genpkey -algorithm ed25519 -out ed25519PrivateKey.pem
+$ openssl pkey -in ed25519PrivateKey.pem -pubout -out ed25519PublicKey.pem
+```
+
 #### Sign a JWT using a JWTSigner
 
 The struct JWTSigner contains the algorithms that can be used to sign a JWT.
@@ -175,7 +182,7 @@ The supported algorithms for signing and verifying JWTs are:
 
 Note: ECDSA and RSA-PSS algorithms require a minimum Swift version of 4.1.
 
-Note: EdDSA requires macOS 10.15/iOS 13/tvOS 13/watchOS 6 or Linux, and takes the raw 32 byte Ed25519 keys (the base64url decoded "d" and "x" JWK parameters) rather than PEM data.
+Note: EdDSA requires macOS 10.15/iOS 13/tvOS 13/watchOS 6 or Linux.
 
 ### Validate claims
 

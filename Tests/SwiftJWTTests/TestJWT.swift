@@ -40,9 +40,37 @@ let certificateEncodedTestClaimJWT = "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZC
 let hmacEncodedTestClaimJWT = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJuYW1lIjoiSm9obiBEb2UiLCJhZG1pbiI6dHJ1ZSwic3ViIjoiMTIzNDU2Nzg5MCJ9.8kIE0ZCq1Vw7aW1kACpgJLcgY2DpTXgO6P5T3cdCuTs"
 // A `TestClaims` encoded using es256 with `ecdsaPrivateKey`
 let ecdsaEncodedTestClaimJWT = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiYWRtaW4iOnRydWUsImlhdCI6MTUxNjIzOTAyMn0.z1nUPt7mJk5EZBJKrRiCRLSum1B5E5ucaMeuMqxcvnw3a5FnKC-XsR6rvBVdUPRVzWF6L9CHQuSBlDy579SqQA"
-// The Ed25519 key pair from RFC 8037 Appendix A.1/A.2 (the raw 32 byte "d" and "x" JWK parameters).
+// The Ed25519 key pair from RFC 8037 Appendix A.1/A.2, as PKCS#8 and SubjectPublicKeyInfo PEMs (RFC 8410).
 let ed25519PrivateKey = read(fileName: "ed25519_private_key")
 let ed25519PublicKey = read(fileName: "ed25519_public_key")
+// The same RFC 8037 private key as a PKCS#8 v2 PEM (RFC 8410 section 7), which also embeds the public key.
+let ed25519PrivateKeyV2 = """
+-----BEGIN PRIVATE KEY-----
+MFECAQEwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g
+gSEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=
+-----END PRIVATE KEY-----
+""".data(using: .utf8)!
+// An unrelated Ed25519 public key.
+let otherEd25519PublicKey = """
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAbgSi6/aToul6Pj/dZcwcq+iNDAuRmc2W1JQoUz6Bqw8=
+-----END PUBLIC KEY-----
+""".data(using: .utf8)!
+// An Ed448 public key, which is not supported by EdDSA in SwiftJWT.
+let ed448PublicKey = """
+-----BEGIN PUBLIC KEY-----
+MEMwBQYDK2VxAzoAdj1ttJj1JJpQvtl63IEyn8bF3iZhcZHGbQXH8SydatZkl1g8
+ATCF/z0SdJmpq7O8me6BzBjpgksA
+-----END PUBLIC KEY-----
+""".data(using: .utf8)!
+// A P-256 private key with the same PKCS#8 "PRIVATE KEY" PEM label as Ed25519 keys.
+let p256PrivateKey = """
+-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg+iMzVUPm22qfcYEs
+XDCK0BHinnLdTXOl2C7pnoeYQ8ihRANCAAS8hMxktS1jNCYq8GXMSDxHDHQll4FC
+cgOIcWvoNTpGZ/AtwIDQlQW+twrrenPzoNjJyBfbnm+7pnhOlNf3yCNt
+-----END PRIVATE KEY-----
+""".data(using: .utf8)!
 let jwtSigners: [String: JWTSigner] = ["0": .rs256(privateKey: rsaPrivateKey), "1": .rs256(privateKey: certPrivateKey)]
 let jwtVerifiers: [String: JWTVerifier] = ["0": .rs256(publicKey: rsaPublicKey), "1": .rs256(certificate: certificate)]
 let rsaJWTKidEncoder = JWTEncoder(keyIDToSigner: { kid in return jwtSigners[kid]})
@@ -132,6 +160,7 @@ class TestJWT: XCTestCase {
             ("testSignAndVerifyECDSA512", testSignAndVerifyECDSA512),
             ("testSignAndVerifyEdDSA", testSignAndVerifyEdDSA),
             ("testRFC8037EdDSATestVectors", testRFC8037EdDSATestVectors),
+            ("testEdDSAPEMKeys", testEdDSAPEMKeys),
             ("testJWTEncoder", testJWTEncoder),
             ("testJWTDecoder", testJWTDecoder),
             ("testJWTCoderCycle", testJWTCoderCycle),
@@ -345,8 +374,50 @@ class TestJWT: XCTestCase {
             let signature = expectedJWS.components(separatedBy: ".")[2]
             XCTAssertFalse(verifier.verify(jwt: header + "." + tamperedPayload + "." + signature), "Tampered JWS passed validation")
             // Validation with a different public key must fail.
-            let otherPublicKey = JWTDecoder.data(base64urlEncoded: "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI")!
-            XCTAssertFalse(JWTVerifier.eddsa(publicKey: otherPublicKey).verify(jwt: expectedJWS), "JWS passed validation with the wrong public key")
+            XCTAssertFalse(JWTVerifier.eddsa(publicKey: otherEd25519PublicKey).verify(jwt: expectedJWS), "JWS passed validation with the wrong public key")
+        }
+        #endif
+    }
+
+    // EdDSA keys must be PEM encoded Ed25519 keys, as defined by RFC 8410.
+    func testEdDSAPEMKeys() {
+        #if canImport(CryptoKit) || canImport(Crypto)
+        if #available(OSX 10.15, iOS 13.0, tvOS 13.0, watchOS 6.0, *) {
+            var jwt = JWT(claims: TestClaims(name: "Kitura"))
+            let signedJWT: String
+            do {
+                signedJWT = try jwt.sign(using: .eddsa(privateKey: ed25519PrivateKey))
+                // A PKCS#8 v2 private key, which also embeds the public key, is accepted.
+                try signAndVerify(signer: .eddsa(privateKey: ed25519PrivateKeyV2), verifier: .eddsa(publicKey: ed25519PublicKey))
+            } catch {
+                return XCTFail("Failed to sign using an Ed25519 PEM private key: \(error)")
+            }
+            // Raw key bytes (the base64url decoded JWK "d" and "x" parameters) are not PEM and are rejected.
+            let rawPrivateKey = JWTDecoder.data(base64urlEncoded: "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")!
+            let rawPublicKey = JWTDecoder.data(base64urlEncoded: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo")!
+            XCTAssertThrowsError(try jwt.sign(using: .eddsa(privateKey: rawPrivateKey))) { error in
+                XCTAssertEqual(error as? JWTError, .missingPEMHeaders)
+            }
+            XCTAssertFalse(JWTVerifier.eddsa(publicKey: rawPublicKey).verify(jwt: signedJWT), "Raw public key bytes were accepted")
+            // The PEM labels must match: a "PUBLIC KEY" is not a "PRIVATE KEY" and vice versa, and a SEC1 "EC PRIVATE KEY" is not PKCS#8.
+            XCTAssertThrowsError(try jwt.sign(using: .eddsa(privateKey: ed25519PublicKey))) { error in
+                XCTAssertEqual(error as? JWTError, .missingPEMHeaders)
+            }
+            XCTAssertThrowsError(try jwt.sign(using: .eddsa(privateKey: ecdsaPrivateKey))) { error in
+                XCTAssertEqual(error as? JWTError, .missingPEMHeaders)
+            }
+            XCTAssertFalse(JWTVerifier.eddsa(publicKey: ed25519PrivateKey).verify(jwt: signedJWT), "A private key PEM was accepted as a public key")
+            // Keys of other algorithms are rejected, even when they carry the expected PEM labels.
+            XCTAssertThrowsError(try jwt.sign(using: .eddsa(privateKey: p256PrivateKey))) { error in
+                XCTAssertEqual(error as? JWTError, .invalidPrivateKey)
+            }
+            XCTAssertFalse(JWTVerifier.eddsa(publicKey: ecdsaPublicKey).verify(jwt: signedJWT), "A P-256 public key was accepted")
+            XCTAssertFalse(JWTVerifier.eddsa(publicKey: ed448PublicKey).verify(jwt: signedJWT), "An Ed448 public key was accepted")
+            // A PEM body that is not valid base64 is rejected.
+            let corruptPrivateKey = String(data: ed25519PrivateKey, encoding: .utf8)!.replacingOccurrences(of: "MC4C", with: "MC4!").data(using: .utf8)!
+            XCTAssertThrowsError(try jwt.sign(using: .eddsa(privateKey: corruptPrivateKey))) { error in
+                XCTAssertEqual(error as? JWTError, .invalidPrivateKey)
+            }
         }
         #endif
     }
